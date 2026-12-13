@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.1 (2026-12-13)
 
 - A node `warning` alerts only after it has held for `node_warning_after` (default 30m). A short spike, such as a burst of disk writes that trips `node.disk`, no longer sends an alert followed by a resolved message a few minutes later. `degraded` and `unavailable` still alert at once.
 - Node alerts and `/status` show the node's own numbers for the condition (free space, hours to full, path). `node.disk` adds a note on what the node measures.

@@ -18,6 +18,26 @@ func TestTopicAndSelector(t *testing.T) {
 	}
 }
 
+func TestTupleString(t *testing.T) {
+	// tuple(string a, string b) with a = "kynraze", b = "": the shape getIdentity returns.
+	data := "0x" +
+		"0000000000000000000000000000000000000000000000000000000000000020" + // tuple at 32
+		"0000000000000000000000000000000000000000000000000000000000000040" + // a at tuple+64
+		"0000000000000000000000000000000000000000000000000000000000000080" + // b at tuple+128
+		"0000000000000000000000000000000000000000000000000000000000000007" +
+		"6b796e72617a6500000000000000000000000000000000000000000000000000" +
+		"0000000000000000000000000000000000000000000000000000000000000000"
+	if got, err := TupleString(data, 0); err != nil || got != "kynraze" {
+		t.Fatalf("field 0 = %q, %v", got, err)
+	}
+	if got, err := TupleString(data, 1); err != nil || got != "" {
+		t.Fatalf("field 1 = %q, %v", got, err)
+	}
+	if _, err := TupleString("0x00", 0); err == nil {
+		t.Fatal("short data accepted")
+	}
+}
+
 func TestAddressArray(t *testing.T) {
 	data := "0x" +
 		"0000000000000000000000000000000000000000000000000000000000000020" +

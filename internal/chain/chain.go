@@ -196,6 +196,17 @@ func (r *Reader) Status(ctx context.Context, wallet string) (Status, error) {
 	return s, nil
 }
 
+// Moniker is the name the validator set on chain (its wallet's getIdentity), or "".
+func (r *Reader) Moniker(ctx context.Context, wallet string) (string, error) {
+	var out string
+	err := r.rpc.Call(ctx, &out, "eth_call", map[string]string{"to": wallet, "data": abi.MustCall("getIdentity()")}, "latest")
+	if err != nil {
+		return "", err
+	}
+	name, err := abi.TupleString(out, 0)
+	return strings.TrimSpace(name), err
+}
+
 // Duty kinds found in ConsensusMain's events.
 const (
 	Committed  = "committed"   // VoteCommitted: the validator committed its vote

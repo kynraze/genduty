@@ -12,9 +12,11 @@ network: clarke
 #   idleness: 0x...
 
 validators:
-  - name: my-validator
-    # The validator wallet (the address `genlayer staking validator-info` shows).
+  - # The validator wallet (the address `genlayer staking validator-info` shows).
     wallet: "0x0000000000000000000000000000000000000000"
+    # Optional: the name in alerts and in /status <name>. Without it genduty uses
+    # the moniker the validator set on chain (set-identity).
+    # name: my-validator
     # The node's operations endpoint (node.ops.port, default 9153). Optional: without it
     # genduty watches only on-chain state. Do not expose this port to the internet;
     # allow only the monitoring host, or run genduty on the node's machine.
@@ -30,6 +32,9 @@ alerts:
     # Add the bot to the group, or as an admin allowed to post in the channel.
     chat_id: ${TELEGRAM_CHAT_ID}
     # thread_id: 42          # one topic of a forum group
+    # Answer /status and /status <name> from this chat (default yes). Give genduty
+    # its own bot: Telegram hands each bot's messages to one reader only.
+    commands: yes
   discord:
     enabled: no
     webhook: ${DISCORD_WEBHOOK}

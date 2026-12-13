@@ -64,7 +64,13 @@ type Telegram struct {
 	ChatID string `yaml:"chat_id"`
 	// ThreadID posts into one topic of a forum group.
 	ThreadID int64 `yaml:"thread_id"`
+	// Commands answers /status from this chat (default yes). The bot must not be
+	// read by any other program: Telegram gives each bot's updates to one reader.
+	Commands *bool `yaml:"commands"`
 }
+
+// CommandsOn reports whether /status is answered.
+func (t *Telegram) CommandsOn() bool { return t.Commands == nil || *t.Commands }
 
 type Discord struct {
 	Channel `yaml:",inline"`
@@ -170,9 +176,6 @@ func (c *Config) finish() error {
 			errs = append(errs, fmt.Errorf("validators[%d]: wallet listed twice", i))
 		}
 		seen[v.Wallet] = true
-		if v.Name == "" && len(v.Wallet) >= 10 {
-			v.Name = v.Wallet[:10]
-		}
 		v.Ops = strings.TrimRight(expandEnv(v.Ops), "/")
 	}
 

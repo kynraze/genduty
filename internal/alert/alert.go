@@ -123,7 +123,15 @@ func postJSON(ctx context.Context, url string, body any, header ...string) error
 type Telegram struct {
 	Token    string
 	ChatID   string
-	ThreadID int64 // a forum group's topic; 0 for none
+	ThreadID int64  // a forum group's topic; 0 for none
+	API      string // Bot API base URL; empty means Telegram's
+}
+
+func (t Telegram) api() string {
+	if t.API != "" {
+		return t.API
+	}
+	return "https://api.telegram.org"
 }
 
 func (t Telegram) Name() string { return "telegram" }
@@ -137,7 +145,7 @@ func (t Telegram) Send(ctx context.Context, m Message) error {
 	if t.ThreadID != 0 {
 		body["message_thread_id"] = t.ThreadID
 	}
-	return postJSON(ctx, "https://api.telegram.org/bot"+t.Token+"/sendMessage", body)
+	return postJSON(ctx, t.api()+"/bot"+t.Token+"/sendMessage", body)
 }
 
 // PagerDuty opens and resolves incidents through the Events API v2. Only messages

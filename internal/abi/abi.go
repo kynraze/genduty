@@ -95,6 +95,35 @@ func Address(w []byte) string { return "0x" + hex.EncodeToString(w[12:]) }
 // Bool reads a word as a boolean.
 func Bool(w []byte) bool { return w[31] != 0 }
 
+// TupleString reads field i, a string, of a single returned tuple that has
+// dynamic fields, such as getIdentity() returns (tuple(string moniker, ...)).
+func TupleString(data string, i int) (string, error) {
+	raw, err := hex.DecodeString(strings.TrimPrefix(data, "0x"))
+	if err != nil {
+		return "", fmt.Errorf("abi: %w", err)
+	}
+	word := func(at uint64) (uint64, error) {
+		if at+32 > uint64(len(raw)) {
+			return 0, fmt.Errorf("abi: read past the end")
+		}
+		return Uint64(raw[at : at+32])
+	}
+	tuple, err := word(0)
+	if err != nil {
+		return "", err
+	}
+	off, err := word(tuple + uint64(i)*32)
+	if err != nil {
+		return "", err
+	}
+	start := tuple + off
+	n, err := word(start)
+	if err != nil || start+32+n > uint64(len(raw)) {
+		return "", fmt.Errorf("abi: bad string")
+	}
+	return string(raw[start+32 : start+32+n]), nil
+}
+
 // AddressArray decodes return data holding exactly one dynamic address[].
 func AddressArray(data string) ([]string, error) {
 	w, err := Words(data)

@@ -384,11 +384,20 @@ func (m *Monitor) checkRelease(ctx context.Context) {
 }
 
 // Validate reads every configured wallet once, so a typo fails at start
-// instead of surfacing later as a vague alert.
+// instead of surfacing later as a vague alert. A validator without a name in
+// the config takes the moniker it set on chain, else the start of its wallet.
 func (m *Monitor) Validate(ctx context.Context) error {
-	for _, v := range m.cfg.Validators {
+	for i := range m.cfg.Validators {
+		v := &m.cfg.Validators[i]
 		if _, err := m.chain.Status(ctx, v.Wallet); err != nil {
-			return fmt.Errorf("validator %s: %w", v.Name, err)
+			return fmt.Errorf("validator %s: %w", v.Wallet, err)
+		}
+		if v.Name == "" {
+			if name, err := m.chain.Moniker(ctx, v.Wallet); err == nil && name != "" {
+				v.Name = name
+			} else {
+				v.Name = v.Wallet[:10]
+			}
 		}
 	}
 	return nil

@@ -37,6 +37,19 @@ When the problem clears, genduty sends a "Resolved" message.
 Each channel takes `enabled: yes` or `no`, and `min_severity` (`info`,
 `warning` or `critical`) to drop lighter messages.
 
+## Telegram commands
+
+With Telegram on, genduty answers commands sent in the configured chat:
+
+- `/status`: the same report as `-once` for every validator, with the alerts open right now.
+- `/status <name>`: one validator, by its name or wallet.
+- `/help`: the commands and the validators watched.
+
+Messages from any other chat get no answer, and commands sent while genduty
+was down are skipped. Use a bot for genduty alone: Telegram gives each bot's
+messages to one reader, so a second program on the same bot steals them.
+Set `commands: no` to turn this off.
+
 On-chain checks need only the public RPC, so genduty can run on any machine.
 Node checks need the node's operations port (`node.ops.port`, default 9153).
 

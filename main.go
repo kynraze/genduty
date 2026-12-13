@@ -103,21 +103,26 @@ func run(path string, once, test bool, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if once {
-		rctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		return m.Report(rctx, os.Stdout)
-	}
 	vctx, cancel := context.WithTimeout(ctx, time.Minute)
 	err = m.Validate(vctx)
 	cancel()
 	if err != nil {
 		return err
 	}
+	if once {
+		rctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		return m.Report(rctx, os.Stdout, "")
+	}
 	if len(out) == 0 {
 		log.Warn("no alert channel configured: alerts only go to this log")
 	}
 	log.Info("genduty started", "version", version, "network", cfg.Contracts.Name, "validators", len(cfg.Validators))
+	if t := cfg.Alerts.Telegram; t != nil && t.On() && t.CommandsOn() {
+		bot := alert.Telegram{Token: t.Token, ChatID: t.ChatID, ThreadID: t.ThreadID}
+		go bot.Listen(ctx, m.Command, log)
+		log.Info("telegram commands on", "chat", t.ChatID)
+	}
 	m.Run(ctx)
 	return nil
 }

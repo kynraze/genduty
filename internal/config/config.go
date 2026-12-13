@@ -32,6 +32,10 @@ type Config struct {
 	PrimeGrace time.Duration `yaml:"prime_grace"`
 	// NodeDownAfter is how many failed /health reads in a row raise "ops endpoint unreachable".
 	NodeDownAfter int `yaml:"node_down_after"`
+	// NodeWarningAfter is how long a /health condition must stay in "warning"
+	// before it alerts (default 30m), so a short spike does not page anyone.
+	// Degraded and unavailable alert at once.
+	NodeWarningAfter time.Duration `yaml:"node_warning_after"`
 }
 
 type Validator struct {
@@ -250,6 +254,9 @@ func (c *Config) finish() error {
 	}
 	if c.NodeDownAfter == 0 {
 		c.NodeDownAfter = 3
+	}
+	if c.NodeWarningAfter == 0 {
+		c.NodeWarningAfter = 30 * time.Minute
 	}
 	return errors.Join(errs...)
 }

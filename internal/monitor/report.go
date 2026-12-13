@@ -149,6 +149,9 @@ func (m *Monitor) Report(ctx context.Context, w io.Writer, only string) error {
 		for _, n := range names {
 			if c := h.Conditions[n]; c.State != "healthy" {
 				fmt.Fprintf(w, "  · %s: %s %s\n", n, c.State, c.Reason)
+				if d := c.DetailText(); d != "" {
+					fmt.Fprintln(w, "    "+strings.ReplaceAll(d, "\n", "\n    "))
+				}
 			}
 		}
 	}

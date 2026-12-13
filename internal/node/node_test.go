@@ -22,6 +22,17 @@ const sample = `{
   }
 }`
 
+func TestDetailText(t *testing.T) {
+	c := Condition{Details: map[string]any{"hours_to_full": 11.2345, "free_bytes": 52_300_000_000.0, "path": "/data", "full": false}}
+	want := "free_bytes: 52.3 GB\nfull: false\nhours_to_full: 11.23\npath: /data"
+	if got := c.DetailText(); got != want {
+		t.Fatalf("DetailText =\n%s\nwant\n%s", got, want)
+	}
+	if (Condition{}).DetailText() != "" {
+		t.Fatal("no details should render nothing")
+	}
+}
+
 func TestFetchHealth(t *testing.T) {
 	code := http.StatusOK
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

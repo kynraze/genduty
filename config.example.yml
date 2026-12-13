@@ -60,3 +60,4 @@ releases: true
 state_file: genduty-state.json
 prime_grace: 1h       # alert when still unprimed this long into an epoch
 node_down_after: 3    # failed /health reads in a row before "unreachable"
+node_warning_after: 30m  # a node "warning" must hold this long before it alerts

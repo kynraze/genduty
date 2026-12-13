@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -19,6 +22,36 @@ type Condition struct {
 	Reason              string `json:"reason"`
 	Impact              string `json:"impact"`
 	Action              string `json:"action"`
+	// Details holds the condition's typed facts (free space, hours to full, …),
+	// whatever fields the node's catalog allows for it.
+	Details map[string]any `json:"details"`
+}
+
+// DetailText renders Details as "key: value" lines, sorted by key. Byte counts
+// (keys ending in _bytes) read as GB; other numbers keep up to two decimals.
+func (c Condition) DetailText() string {
+	keys := make([]string, 0, len(c.Details))
+	for k := range c.Details {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	lines := make([]string, 0, len(keys))
+	for _, k := range keys {
+		lines = append(lines, k+": "+value(k, c.Details[k]))
+	}
+	return strings.Join(lines, "\n")
+}
+
+func value(key string, v any) string {
+	n, ok := v.(float64)
+	if !ok {
+		b, _ := json.Marshal(v)
+		return strings.Trim(string(b), `"`)
+	}
+	if strings.HasSuffix(key, "_bytes") {
+		return strconv.FormatFloat(n/1e9, 'f', 1, 64) + " GB"
+	}
+	return strconv.FormatFloat(math.Round(n*100)/100, 'f', -1, 64)
 }
 
 // Health is GET /health. The endpoint answers 503 only when status is

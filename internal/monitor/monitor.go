@@ -48,6 +48,7 @@ type Monitor struct {
 	opsFails    map[string]int
 	rpcFails    int
 	nodeVersion map[string]string
+	warnSince   map[string]map[string]time.Time // wallet → condition → first warning read
 }
 
 func New(cfg *config.Config, senders []alert.Sender, log *slog.Logger) (*Monitor, error) {
@@ -59,6 +60,7 @@ func New(cfg *config.Config, senders []alert.Sender, log *slog.Logger) (*Monitor
 	return &Monitor{
 		cfg: cfg, rpc: client, chain: chain.NewReader(cfg.Contracts, client), senders: senders, log: log, now: time.Now,
 		open: map[string]incident{}, st: st, opsFails: map[string]int{}, nodeVersion: map[string]string{},
+		warnSince: map[string]map[string]time.Time{},
 	}, nil
 }
 
@@ -150,16 +152,42 @@ func (m *Monitor) checkNode(ctx context.Context, v config.Validator) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	now := m.now()
+	m.mu.Lock()
+	since := m.warnSince[v.Wallet]
+	held := map[string]time.Time{}
+	m.warnSince[v.Wallet] = held
+	m.mu.Unlock()
 	for _, name := range names {
 		c := h.Conditions[name]
 		if !node.Alerting(c.State) {
 			continue
 		}
+		// A warning has to last before it alerts: the node's checks flap on short
+		// spikes (a burst of disk writes from any service on the partition).
+		if c.State == "warning" {
+			start, ok := since[name]
+			if !ok {
+				start = now
+			}
+			held[name] = start
+			if now.Sub(start) < m.cfg.NodeWarningAfter {
+				continue
+			}
+		}
 		var body []string
+		// Reason, impact and action are the node's own words; genduty adds the
+		// node's numbers and, for the disk, what the check actually measures.
 		for _, l := range [][2]string{{"Reason", c.Reason}, {"Impact", c.Impact}, {"Action", c.Action}} {
 			if l[1] != "" {
 				body = append(body, l[0]+": "+l[1])
 			}
+		}
+		if d := c.DetailText(); d != "" {
+			body = append(body, d)
+		}
+		if name == "node.disk" {
+			body = append(body, "Note: the node checks the free space of the disk partition its data directory is on, and how fast that space shrinks. Every service on that partition counts, and a short burst of writes can trigger this, so check df -h again a while later and find what is growing (du -xh / | sort -h | tail) before deleting node data.")
 		}
 		found = append(found, finding{
 			key: name, severity: conditionSeverity(c.State),

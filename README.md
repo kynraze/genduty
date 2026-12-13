@@ -16,7 +16,7 @@ contracts on chain, the node's operations endpoint, and the node release bucket.
 | Chain | Not primed for the open epoch, past `prime_grace` | warning |
 | Chain | Missing from the selectable set (stake below the minimum, not primed) | warning |
 | Chain | A vote handed to another validator (`ValidatorReplaced`) or a missed leader turn (`LeaderIdlenessProcessed`) | warning, per scan |
-| Node | Every `/health` condition in `warning`, `degraded` or `unavailable`, with the node's own reason, impact and action | warning / critical |
+| Node | Every `/health` condition in `warning`, `degraded` or `unavailable`, with the node's own reason, impact and action; a `warning` only once it has held for `node_warning_after` | warning / critical |
 | Node | Ops endpoint unreachable `node_down_after` times in a row | critical |
 | Node | `/health` reports a different validator address than the config | warning |
 | Releases | A new GenLayer node release, with the changelog's lead paragraph | info |

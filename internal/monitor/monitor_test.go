@@ -2,9 +2,12 @@ package monitor
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -68,6 +71,39 @@ func TestReconcile(t *testing.T) {
 	m.reconcile(ctx, "s", nil)
 	if len(rec.got) != 4 || !rec.got[3].Resolved {
 		t.Fatalf("not resolved: %+v", rec.got)
+	}
+}
+
+func TestNodeWarningMustHold(t *testing.T) {
+	m, rec, now := newTest(t)
+	m.cfg.NodeWarningAfter = 30 * time.Minute
+	state := "warning"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fmt.Fprintf(w, `{"status":"ok","conditions":{"node.disk":{"state":%q}}}`, state)
+	}))
+	defer srv.Close()
+	v := config.Validator{Name: "v", Wallet: "0x1", Ops: srv.URL}
+	ctx := context.Background()
+	step := func(d time.Duration) { *now = now.Add(d); m.checkNode(ctx, v) }
+
+	step(0)
+	step(20 * time.Minute)
+	state = "ok" // the spike ends: the clock restarts
+	step(time.Minute)
+	state = "warning"
+	step(time.Minute)
+	step(25 * time.Minute)
+	if len(rec.got) != 0 {
+		t.Fatalf("short warnings alerted: %+v", rec.got)
+	}
+	step(5 * time.Minute)
+	if len(rec.got) != 1 || rec.got[0].Resolved {
+		t.Fatalf("warning held 30m did not alert: %+v", rec.got)
+	}
+	state = "degraded"
+	step(time.Minute)
+	if len(rec.got) != 2 || rec.got[1].Severity != alert.Critical {
+		t.Fatalf("degraded not sent at once: %+v", rec.got)
 	}
 }
 

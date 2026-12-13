@@ -1,7 +1,9 @@
 # Changelog
 
-## v0.2.0 (2026-12-13)
+## Unreleased
 
+- A node `warning` alerts only after it has held for `node_warning_after` (default 30m). A short spike, such as a burst of disk writes that trips `node.disk`, no longer sends an alert followed by a resolved message a few minutes later. `degraded` and `unavailable` still alert at once.
+- Node alerts and `/status` show the node's own numbers for the condition (free space, hours to full, path). `node.disk` adds a note on what the node measures.
 - Telegram commands: `/status` (every validator, with the alerts open right now), `/status <name>` and `/help`, answered only in the configured chat. Commands sent while genduty was down are skipped. `commands: no` turns them off.
 - A validator's `name` is optional: genduty uses the moniker the validator set on chain, else the start of its wallet.
 - `-once` checks every wallet before the report, as a normal start does.

@@ -4,7 +4,7 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 .PHONY: build test lint release clean
 
 build:
-	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/genduty ./cmd/genduty
+	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o bin/genduty .
 
 test:
 	go test -race ./...
@@ -17,7 +17,7 @@ lint:
 release:
 	mkdir -p dist
 	for arch in amd64 arm64; do \
-		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o dist/genduty-$(VERSION)-linux-$$arch ./cmd/genduty; \
+		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "$(LDFLAGS)" -o dist/genduty-$(VERSION)-linux-$$arch .; \
 	done
 	cd dist && sha256sum genduty-* > SHA256SUMS
 

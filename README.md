@@ -45,6 +45,12 @@ cd genduty
 make build            # writes ./bin/genduty
 ```
 
+Or, with Go installed and access to the repository:
+
+```bash
+go install github.com/kynraze/genduty@latest
+```
+
 ## Configure
 
 ```bash

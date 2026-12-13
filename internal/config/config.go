@@ -1,0 +1,180 @@
+// Package config loads and validates genduty's YAML configuration.
+package config
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/kynraze/genduty/internal/chain"
+)
+
+type Config struct {
+	// Network is a preset name ("clarke"); fields under Contracts override it.
+	Network   string        `yaml:"network"`
+	Contracts chain.Network `yaml:"contracts"`
+
+	Validators []Validator `yaml:"validators"`
+	Alerts     Alerts      `yaml:"alerts"`
+	Intervals  Intervals   `yaml:"intervals"`
+
+	// Releases turns the new-release watch on (default true).
+	Releases *bool `yaml:"releases"`
+	// StateFile keeps the last scanned block and the last seen release across restarts.
+	StateFile string `yaml:"state_file"`
+	// PrimeGrace is how long into an epoch a validator may stay unprimed before an alert.
+	PrimeGrace time.Duration `yaml:"prime_grace"`
+	// NodeDownAfter is how many failed /health reads in a row raise "ops endpoint unreachable".
+	NodeDownAfter int `yaml:"node_down_after"`
+}
+
+type Validator struct {
+	Name   string `yaml:"name"`
+	Wallet string `yaml:"wallet"`
+	// Ops is the node's operations endpoint, e.g. http://127.0.0.1:9153. Optional:
+	// without it genduty watches only what the chain shows.
+	Ops string `yaml:"ops"`
+}
+
+type Alerts struct {
+	Telegram *struct {
+		Token  string `yaml:"token"`
+		ChatID string `yaml:"chat_id"`
+	} `yaml:"telegram"`
+	Discord *struct {
+		Webhook string `yaml:"webhook"`
+	} `yaml:"discord"`
+	// Reminder repeats an alert that is still open after this long (0 = never).
+	Reminder time.Duration `yaml:"reminder"`
+}
+
+type Intervals struct {
+	Node    time.Duration `yaml:"node"`
+	Chain   time.Duration `yaml:"chain"`
+	Release time.Duration `yaml:"release"`
+}
+
+var address = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
+
+// expandEnv lets secrets live in the environment: token: ${TELEGRAM_TOKEN}.
+func expandEnv(s string) string { return os.ExpandEnv(s) }
+
+// Load reads, defaults and validates a config file.
+func Load(path string) (*Config, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var c Config
+	dec := yaml.NewDecoder(strings.NewReader(string(raw)))
+	dec.KnownFields(true)
+	if err := dec.Decode(&c); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := c.finish(); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	return &c, nil
+}
+
+func (c *Config) finish() error {
+	if c.Network == "" {
+		c.Network = "clarke"
+	}
+	preset, ok := chain.Presets[c.Network]
+	if !ok && c.Contracts.Staking == "" {
+		return fmt.Errorf("unknown network %q: use a preset (clarke) or set contracts", c.Network)
+	}
+	o := c.Contracts
+	if o.RPC != "" {
+		preset.RPC = o.RPC
+	}
+	if o.Staking != "" {
+		preset.Staking = o.Staking
+	}
+	if o.ConsensusMain != "" {
+		preset.ConsensusMain = o.ConsensusMain
+	}
+	if o.Idleness != "" {
+		preset.Idleness = o.Idleness
+	}
+	preset.Name = c.Network
+	c.Contracts = preset
+
+	var errs []error
+	if c.Contracts.RPC == "" {
+		errs = append(errs, errors.New("contracts.rpc is empty"))
+	}
+	for name, a := range map[string]string{"staking": c.Contracts.Staking, "consensus_main": c.Contracts.ConsensusMain, "idleness": c.Contracts.Idleness} {
+		if !address.MatchString(a) {
+			errs = append(errs, fmt.Errorf("contracts.%s: %q is not an address", name, a))
+		}
+	}
+	if len(c.Validators) == 0 {
+		errs = append(errs, errors.New("validators: list at least one"))
+	}
+	seen := map[string]bool{}
+	for i := range c.Validators {
+		v := &c.Validators[i]
+		v.Wallet = strings.ToLower(strings.TrimSpace(v.Wallet))
+		if !address.MatchString(v.Wallet) {
+			errs = append(errs, fmt.Errorf("validators[%d].wallet: %q is not an address", i, v.Wallet))
+		}
+		if seen[v.Wallet] {
+			errs = append(errs, fmt.Errorf("validators[%d]: wallet listed twice", i))
+		}
+		seen[v.Wallet] = true
+		if v.Name == "" {
+			v.Name = v.Wallet[:10]
+		}
+		v.Ops = strings.TrimRight(expandEnv(v.Ops), "/")
+	}
+
+	a := &c.Alerts
+	if a.Telegram != nil {
+		a.Telegram.Token, a.Telegram.ChatID = expandEnv(a.Telegram.Token), expandEnv(a.Telegram.ChatID)
+		if a.Telegram.Token == "" || a.Telegram.ChatID == "" {
+			errs = append(errs, errors.New("alerts.telegram needs token and chat_id"))
+		}
+	}
+	if a.Discord != nil {
+		a.Discord.Webhook = expandEnv(a.Discord.Webhook)
+		if !strings.HasPrefix(a.Discord.Webhook, "https://") {
+			errs = append(errs, errors.New("alerts.discord.webhook must be an https URL"))
+		}
+	}
+	if a.Reminder == 0 {
+		a.Reminder = 2 * time.Hour
+	}
+
+	def := func(d *time.Duration, v, floor time.Duration, name string) {
+		if *d == 0 {
+			*d = v
+		}
+		if *d < floor {
+			errs = append(errs, fmt.Errorf("intervals.%s: at least %s", name, floor))
+		}
+	}
+	def(&c.Intervals.Node, 30*time.Second, 5*time.Second, "node")
+	def(&c.Intervals.Chain, time.Minute, 15*time.Second, "chain")
+	def(&c.Intervals.Release, time.Hour, 10*time.Minute, "release")
+	if c.Releases == nil {
+		on := true
+		c.Releases = &on
+	}
+	if c.StateFile == "" {
+		c.StateFile = "genduty-state.json"
+	}
+	if c.PrimeGrace == 0 {
+		c.PrimeGrace = time.Hour
+	}
+	if c.NodeDownAfter == 0 {
+		c.NodeDownAfter = 3
+	}
+	return errors.Join(errs...)
+}

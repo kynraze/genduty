@@ -1,0 +1,23 @@
+[Unit]
+Description=genduty: GenLayer validator monitor
+Documentation=https://github.com/kynraze/genduty
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=genduty
+WorkingDirectory=/var/lib/genduty
+ExecStart=/usr/local/bin/genduty -config /var/lib/genduty/config.yml
+# Secrets can live here instead of in config.yml: TELEGRAM_TOKEN=..., TELEGRAM_CHAT_ID=...
+EnvironmentFile=-/etc/genduty.env
+Restart=on-failure
+RestartSec=10
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/genduty
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,41 @@
+# genduty configuration. Copy to config.yml and edit.
+# Any value may read from the environment: token: ${TELEGRAM_TOKEN}
+
+# A preset network. "clarke" fills in the public RPC and the protocol contracts.
+network: clarke
+
+# Optional overrides, e.g. your own RPC endpoint:
+# contracts:
+#   rpc: https://rpc.testnet-chain.genlayer.com
+#   staking: 0x...
+#   consensus_main: 0x...
+#   idleness: 0x...
+
+validators:
+  - name: my-validator
+    # The validator wallet (the address `genlayer staking validator-info` shows).
+    wallet: "0x0000000000000000000000000000000000000000"
+    # The node's operations endpoint (node.ops.port, default 9153). Optional: without it
+    # genduty watches only on-chain state. Do not expose this port to the internet;
+    # allow only the monitoring host, or run genduty on the node's machine.
+    ops: http://127.0.0.1:9153
+
+alerts:
+  telegram:
+    token: ${TELEGRAM_TOKEN}
+    chat_id: ${TELEGRAM_CHAT_ID}
+  # discord:
+  #   webhook: ${DISCORD_WEBHOOK}
+  # Repeat an alert that is still open after this long (0s turns reminders off).
+  reminder: 2h
+
+# How often each check runs.
+intervals:
+  node: 30s     # GET /health on each node
+  chain: 1m     # staking state and duty events
+  release: 1h   # new GenLayer node releases
+
+releases: true
+state_file: genduty-state.json
+prime_grace: 1h       # alert when still unprimed this long into an epoch
+node_down_after: 3    # failed /health reads in a row before "unreachable"

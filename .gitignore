@@ -1,0 +1,5 @@
+/bin/
+/dist/
+config.yml
+genduty-state.json
+.genduty-state-*

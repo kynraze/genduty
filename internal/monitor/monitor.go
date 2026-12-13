@@ -85,13 +85,13 @@ func (m *Monitor) reconcile(ctx context.Context, scope string, found []finding) 
 		remind := m.cfg.Alerts.Reminder > 0 && now.Sub(inc.sentAt) >= m.cfg.Alerts.Reminder
 		// A changed title means the facts changed (one more strike, a newer release): say so.
 		if !ok || inc.severity != f.severity || inc.title != f.title || remind {
-			out = append(out, alert.Message{Severity: f.severity, Title: f.title, Body: f.body})
+			out = append(out, alert.Message{Key: key, Severity: f.severity, Title: f.title, Body: f.body})
 			m.open[key] = incident{severity: f.severity, title: f.title, sentAt: now}
 		}
 	}
 	for key, inc := range m.open {
 		if strings.HasPrefix(key, scope+"/") && !live[key] {
-			out = append(out, alert.Message{Severity: inc.severity, Title: inc.title, Resolved: true})
+			out = append(out, alert.Message{Key: key, Severity: inc.severity, Title: inc.title, Resolved: true})
 			delete(m.open, key)
 		}
 	}

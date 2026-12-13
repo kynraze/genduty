@@ -11,6 +11,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/kynraze/genduty/internal/alert"
 	"github.com/kynraze/genduty/internal/chain"
 )
 
@@ -41,16 +42,56 @@ type Validator struct {
 	Ops string `yaml:"ops"`
 }
 
+// Channel is what every alert channel shares.
+type Channel struct {
+	// Enabled turns the channel on or off (yes/no). A channel block without it is on.
+	Enabled *bool `yaml:"enabled"`
+	// MinSeverity drops lighter messages: info, warning or critical.
+	MinSeverity string `yaml:"min_severity"`
+	min         alert.Severity
+}
+
+// On reports whether the channel is configured and enabled.
+func (c *Channel) On() bool { return c != nil && (c.Enabled == nil || *c.Enabled) }
+
+// Min is the lightest severity the channel receives.
+func (c *Channel) Min() alert.Severity { return c.min }
+
+type Telegram struct {
+	Channel `yaml:",inline"`
+	Token   string `yaml:"token"`
+	// ChatID is a user, a group, a supergroup (-100…) or a channel (-100… or @name).
+	ChatID string `yaml:"chat_id"`
+	// ThreadID posts into one topic of a forum group.
+	ThreadID int64 `yaml:"thread_id"`
+}
+
+type Discord struct {
+	Channel `yaml:",inline"`
+	Webhook string `yaml:"webhook"`
+}
+
+type PagerDuty struct {
+	Channel `yaml:",inline"`
+	// RoutingKey is the integration key of an Events API v2 service integration.
+	RoutingKey string `yaml:"routing_key"`
+}
+
+type Gotify struct {
+	Channel `yaml:",inline"`
+	URL     string `yaml:"url"`
+	// Token is a Gotify application token.
+	Token string `yaml:"token"`
+}
+
 type Alerts struct {
-	Telegram *struct {
-		Token  string `yaml:"token"`
-		ChatID string `yaml:"chat_id"`
-	} `yaml:"telegram"`
-	Discord *struct {
-		Webhook string `yaml:"webhook"`
-	} `yaml:"discord"`
-	// Reminder repeats an alert that is still open after this long (0 = never).
-	Reminder time.Duration `yaml:"reminder"`
+	Telegram  *Telegram  `yaml:"telegram"`
+	Discord   *Discord   `yaml:"discord"`
+	PagerDuty *PagerDuty `yaml:"pagerduty"`
+	Gotify    *Gotify    `yaml:"gotify"`
+	// ReminderSet repeats an alert that is still open after this long (0s = never, unset = 2h).
+	ReminderSet *time.Duration `yaml:"reminder"`
+	Reminder    time.Duration  `yaml:"-"`
 }
 
 type Intervals struct {
@@ -129,27 +170,58 @@ func (c *Config) finish() error {
 			errs = append(errs, fmt.Errorf("validators[%d]: wallet listed twice", i))
 		}
 		seen[v.Wallet] = true
-		if v.Name == "" {
+		if v.Name == "" && len(v.Wallet) >= 10 {
 			v.Name = v.Wallet[:10]
 		}
 		v.Ops = strings.TrimRight(expandEnv(v.Ops), "/")
 	}
 
 	a := &c.Alerts
-	if a.Telegram != nil {
-		a.Telegram.Token, a.Telegram.ChatID = expandEnv(a.Telegram.Token), expandEnv(a.Telegram.ChatID)
-		if a.Telegram.Token == "" || a.Telegram.ChatID == "" {
+	severity := func(ch *Channel, name string, def alert.Severity) {
+		ch.min = def
+		if ch.MinSeverity != "" {
+			s, ok := alert.ParseSeverity(ch.MinSeverity)
+			if !ok {
+				errs = append(errs, fmt.Errorf("alerts.%s.min_severity: %q is not info, warning or critical", name, ch.MinSeverity))
+			}
+			ch.min = s
+		}
+	}
+	if t := a.Telegram; t != nil && t.On() {
+		severity(&t.Channel, "telegram", alert.Info)
+		t.Token, t.ChatID = expandEnv(t.Token), expandEnv(t.ChatID)
+		if t.Token == "" || t.ChatID == "" {
 			errs = append(errs, errors.New("alerts.telegram needs token and chat_id"))
 		}
 	}
-	if a.Discord != nil {
-		a.Discord.Webhook = expandEnv(a.Discord.Webhook)
-		if !strings.HasPrefix(a.Discord.Webhook, "https://") {
+	if d := a.Discord; d != nil && d.On() {
+		severity(&d.Channel, "discord", alert.Info)
+		d.Webhook = expandEnv(d.Webhook)
+		if !strings.HasPrefix(d.Webhook, "https://") {
 			errs = append(errs, errors.New("alerts.discord.webhook must be an https URL"))
 		}
 	}
-	if a.Reminder == 0 {
-		a.Reminder = 2 * time.Hour
+	if p := a.PagerDuty; p != nil && p.On() {
+		// Paging is for what needs someone now: critical by default.
+		severity(&p.Channel, "pagerduty", alert.Critical)
+		p.RoutingKey = expandEnv(p.RoutingKey)
+		if p.RoutingKey == "" {
+			errs = append(errs, errors.New("alerts.pagerduty needs routing_key"))
+		}
+	}
+	if g := a.Gotify; g != nil && g.On() {
+		severity(&g.Channel, "gotify", alert.Info)
+		g.URL, g.Token = strings.TrimRight(expandEnv(g.URL), "/"), expandEnv(g.Token)
+		if !strings.HasPrefix(g.URL, "https://") && !strings.HasPrefix(g.URL, "http://") {
+			errs = append(errs, errors.New("alerts.gotify.url must be an http(s) URL"))
+		}
+		if g.Token == "" {
+			errs = append(errs, errors.New("alerts.gotify needs token"))
+		}
+	}
+	a.Reminder = 2 * time.Hour
+	if a.ReminderSet != nil {
+		a.Reminder = *a.ReminderSet
 	}
 
 	def := func(d *time.Duration, v, floor time.Duration, name string) {

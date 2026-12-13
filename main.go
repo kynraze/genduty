@@ -1,4 +1,4 @@
-// Command genduty watches GenLayer validators and alerts on Telegram or Discord.
+// Command genduty watches GenLayer validators and alerts on Telegram, Discord, PagerDuty or Gotify.
 package main
 
 import (
@@ -42,13 +42,26 @@ func main() {
 	}
 }
 
+// senders returns every enabled channel, each with its severity floor.
 func senders(cfg *config.Config) []alert.Sender {
 	var out []alert.Sender
-	if t := cfg.Alerts.Telegram; t != nil {
-		out = append(out, alert.Telegram{Token: t.Token, ChatID: t.ChatID})
+	add := func(on bool, min alert.Severity, s alert.Sender) {
+		if on {
+			out = append(out, alert.AtLeast{Sender: s, Min: min})
+		}
 	}
-	if d := cfg.Alerts.Discord; d != nil {
-		out = append(out, alert.Discord{Webhook: d.Webhook})
+	a := cfg.Alerts
+	if t := a.Telegram; t != nil {
+		add(t.On(), t.Min(), alert.Telegram{Token: t.Token, ChatID: t.ChatID, ThreadID: t.ThreadID})
+	}
+	if d := a.Discord; d != nil {
+		add(d.On(), d.Min(), alert.Discord{Webhook: d.Webhook})
+	}
+	if p := a.PagerDuty; p != nil {
+		add(p.On(), p.Min(), alert.PagerDuty{RoutingKey: p.RoutingKey})
+	}
+	if g := a.Gotify; g != nil {
+		add(g.On(), g.Min(), alert.Gotify{URL: g.URL, Token: g.Token})
 	}
 	return out
 }
@@ -66,13 +79,20 @@ func run(path string, once, test bool, log *slog.Logger) error {
 		if len(out) == 0 {
 			return fmt.Errorf("no alert channel configured")
 		}
-		msg := alert.Message{Severity: alert.Info, Title: "genduty test message", Body: fmt.Sprintf("genduty %s can reach this channel.", version)}
+		// Critical and keyed, so it passes every severity floor and PagerDuty takes it;
+		// the resolution that follows closes the test incident.
+		msg := alert.Message{Key: "test", Severity: alert.Critical, Title: "genduty test message",
+			Body: fmt.Sprintf("genduty %s can reach this channel. A resolved message follows.", version)}
+		done := msg
+		done.Resolved = true
 		for _, s := range out {
-			tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			err := s.Send(tctx, msg)
-			cancel()
-			if err != nil {
-				return fmt.Errorf("%s: %w", s.Name(), err)
+			for _, m := range []alert.Message{msg, done} {
+				tctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				err := s.Send(tctx, m)
+				cancel()
+				if err != nil {
+					return fmt.Errorf("%s: %w", s.Name(), err)
+				}
 			}
 			fmt.Println(s.Name() + ": sent")
 		}

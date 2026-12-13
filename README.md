@@ -1,6 +1,7 @@
 # genduty
 
-genduty watches GenLayer validators and sends alerts to Telegram or Discord.
+genduty watches GenLayer validators and sends alerts to Telegram, Discord,
+PagerDuty or Gotify.
 It works like [tenderduty](https://github.com/blockpane/tenderduty) does for
 Cosmos chains, but it reads GenLayer's own sources: the staking and consensus
 contracts on chain, the node's operations endpoint, and the node release bucket.
@@ -23,6 +24,18 @@ contracts on chain, the node's operations endpoint, and the node release bucket.
 
 An open alert is repeated after `alerts.reminder` and when its severity changes.
 When the problem clears, genduty sends a "Resolved" message.
+
+## Alert channels
+
+| Channel | Setup | Notes |
+| --- | --- | --- |
+| Telegram | bot `token`, `chat_id` | A user, a group, a supergroup or a channel. Add the bot to the group, or make it an admin that may post in the channel. `thread_id` posts into one topic of a forum group. |
+| Discord | channel `webhook` | |
+| PagerDuty | `routing_key` of an Events API v2 integration | Opens an incident per problem and resolves it when the problem clears. One-off notices (a missed duty, a new release) are not sent. Defaults to `min_severity: critical`. |
+| Gotify | server `url`, application `token` | Priority 2 for info, 5 for warning, 8 for critical. |
+
+Each channel takes `enabled: yes` or `no`, and `min_severity` (`info`,
+`warning` or `critical`) to drop lighter messages.
 
 On-chain checks need only the public RPC, so genduty can run on any machine.
 Node checks need the node's operations port (`node.ops.port`, default 9153).

@@ -20,12 +20,28 @@ validators:
     # allow only the monitoring host, or run genduty on the node's machine.
     ops: http://127.0.0.1:9153
 
+# Every channel takes `enabled: yes|no` (a channel block without it is on) and
+# `min_severity: info|warning|critical` to drop lighter messages.
 alerts:
   telegram:
+    enabled: yes
     token: ${TELEGRAM_TOKEN}
+    # A user, a group or supergroup (-100…), or a channel (-100… or @channelname).
+    # Add the bot to the group, or as an admin allowed to post in the channel.
     chat_id: ${TELEGRAM_CHAT_ID}
-  # discord:
-  #   webhook: ${DISCORD_WEBHOOK}
+    # thread_id: 42          # one topic of a forum group
+  discord:
+    enabled: no
+    webhook: ${DISCORD_WEBHOOK}
+  pagerduty:
+    enabled: no
+    # Integration key of an Events API v2 integration on a PagerDuty service.
+    routing_key: ${PAGERDUTY_KEY}
+    min_severity: critical   # the default: page only for what needs someone now
+  gotify:
+    enabled: no
+    url: https://gotify.example.org
+    token: ${GOTIFY_TOKEN}   # an application token
   # Repeat an alert that is still open after this long (0s turns reminders off).
   reminder: 2h
 

@@ -56,7 +56,7 @@ func New(cfg *config.Config, senders []alert.Sender, log *slog.Logger) (*Monitor
 	if err != nil {
 		return nil, fmt.Errorf("state file %s: %w", cfg.StateFile, err)
 	}
-	client := rpc.New(cfg.Contracts.RPC)
+	client := rpc.New(append([]string{cfg.Contracts.RPC}, cfg.Contracts.RPCBackup...)...)
 	return &Monitor{
 		cfg: cfg, rpc: client, chain: chain.NewReader(cfg.Contracts, client), senders: senders, log: log, now: time.Now,
 		open: map[string]incident{}, st: st, opsFails: map[string]int{}, nodeVersion: map[string]string{},
@@ -212,7 +212,7 @@ func gen(wei *big.Int) string {
 		return "?"
 	}
 	f, _ := new(big.Rat).SetFrac(wei, big.NewInt(1e18)).Float64()
-	return fmt.Sprintf("%.2f GEN", f)
+	return grouped(fmt.Sprintf("%.2f", f)) + " GEN"
 }
 
 func (m *Monitor) statusFindings(v config.Validator, s chain.Status) []finding {

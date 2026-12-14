@@ -23,8 +23,9 @@ const sample = `{
 }`
 
 func TestDetailText(t *testing.T) {
-	c := Condition{Details: map[string]any{"hours_to_full": 11.2345, "free_bytes": 52_300_000_000.0, "path": "/data", "full": false}}
-	want := "free_bytes: 52.3 GB\nfull: false\nhours_to_full: 11.23\npath: /data"
+	// The node sends some numbers as strings (seen on v0.6.1: free_bytes "286361833472").
+	c := Condition{Details: map[string]any{"hours_to_full": 11.2345, "free_bytes": "286361833472", "free_percent": 30.29, "path": "/data", "full": false}}
+	want := "free: 266.7 GiB\nfree: 30.3%\nfull: false\nhours to full: 11.23\npath: /data"
 	if got := c.DetailText(); got != want {
 		t.Fatalf("DetailText =\n%s\nwant\n%s", got, want)
 	}

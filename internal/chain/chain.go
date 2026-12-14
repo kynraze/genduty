@@ -16,11 +16,13 @@ import (
 
 // Network holds the RPC and the protocol contracts genduty reads.
 type Network struct {
-	Name          string `yaml:"name"`
-	RPC           string `yaml:"rpc"`
-	Staking       string `yaml:"staking"`
-	ConsensusMain string `yaml:"consensus_main"`
-	Idleness      string `yaml:"idleness"`
+	Name string `yaml:"name"`
+	RPC  string `yaml:"rpc"`
+	// RPCBackup is tried in order when RPC fails or rate-limits.
+	RPCBackup     []string `yaml:"rpc_backup"`
+	Staking       string   `yaml:"staking"`
+	ConsensusMain string   `yaml:"consensus_main"`
+	Idleness      string   `yaml:"idleness"`
 }
 
 // Presets are the deployments genduty knows. Addresses come from

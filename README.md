@@ -83,9 +83,11 @@ go install github.com/kynraze/genduty@latest
 cp config.example.yml config.yml
 ```
 
-Set your validator wallet, the ops URL and an alert channel. Secrets may come
-from the environment: `token: ${TELEGRAM_TOKEN}`. Every option is described in
-[config.example.yml](config.example.yml).
+Set your validator wallet, the ops URL and an alert channel. Write the bot
+token and chat id straight into the file and keep it `chmod 600`; a value may
+also come from the environment (`token: ${TELEGRAM_TOKEN}`). Add
+`contracts.rpc_backup` to fall over to other RPCs when the public one fails.
+Every option is described in [config.example.yml](config.example.yml).
 
 Check the config before you rely on it:
 
@@ -94,18 +96,25 @@ Check the config before you rely on it:
 ./bin/genduty -config config.yml -test-alert   # one test message to every channel
 ```
 
-Sample `-once` output:
+Sample `-once` output (Telegram's `/status` sends the same):
 
 ```
-network clarke · rpc https://rpc.testnet-chain.genlayer.com · head 1008842
-latest release: v0.6.1
+📡 GenLayer clarke · block 1,015,024 · latest node v0.6.1
 
-my-validator (0x6d9e…3b91)
-  epoch 4 (started 20h4m0s ago) · primed 4 · selectable true · quarantined false · banned until 0
-  stake self 88316.71 GEN · delegated 0.00 GEN · minimum 42000.00 GEN · strikes 0 of 3
-  last 20000 blocks: 28 committed · 28 revealed · 5 leader picks · 0 votes missed · 0 leader turns missed
-  node v0.6.1 · status healthy · network clarke · genvm v0.6.0
+🟡 my-validator
+0x6d9e60f4851d0ce94f68ac2e3e5dab22b9c43b91
+🗓 Epoch 5 · started 3h33m ago
+✅ Primed · ✅ Selectable
+💰 104,070.20 GEN self · 0.00 GEN delegated · min 42,000.00 GEN
+⚡ Strikes 0/3
+🗳 Last 20,000 blocks: 39 votes · 7 leader picks · ✅ nothing missed
+🖥 Node v0.6.1 · GenVM v0.6.0-rc17
+⚠️ node.disk: warning (disk_filling_up)
+   free: 266.7 GiB · free: 30% · hours to full: 11 · total: 880.5 GiB
+❔ node.snapshot_age: unknown
 ```
+
+The dot is the validator's worst state right now: 🟢 fine, 🟡 a warning, 🔴 critical.
 
 ## Run as a service
 

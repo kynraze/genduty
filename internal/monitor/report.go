@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
+	"github.com/kynraze/genduty/internal/alert"
 	"github.com/kynraze/genduty/internal/chain"
 	"github.com/kynraze/genduty/internal/config"
 	"github.com/kynraze/genduty/internal/node"
@@ -55,15 +57,14 @@ func (m *Monitor) Report(ctx context.Context, w io.Writer, only string) error {
 	}
 	head, err := m.rpc.BlockNumber(ctx)
 	if err != nil {
-		return fmt.Errorf("chain RPC %s: %w", m.cfg.Contracts.RPC, err)
+		return fmt.Errorf("chain RPC: %w", err)
 	}
-	fmt.Fprintf(w, "network %s · rpc %s · head %d\n", m.cfg.Contracts.Name, m.cfg.Contracts.RPC, head)
 	latest, relErr := release.Latest(ctx)
+	rel := latest
 	if relErr != nil {
-		fmt.Fprintf(w, "latest release: unknown (%v)\n", relErr)
-	} else {
-		fmt.Fprintf(w, "latest release: %s\n", latest)
+		rel = "unknown"
 	}
+	fmt.Fprintf(w, "📡 GenLayer %s · block %s · latest node %s\n", m.cfg.Contracts.Name, grouped(strconv.FormatUint(head, 10)), rel)
 
 	const window = 20000
 	from := uint64(0)
@@ -82,7 +83,7 @@ func (m *Monitor) Report(ctx context.Context, w io.Writer, only string) error {
 	for key, inc := range m.open {
 		for _, v := range picked {
 			if strings.Contains(key, v.Wallet) || !strings.Contains(key, "0x") {
-				open = append(open, fmt.Sprintf("[%s] %s", inc.severity, inc.title))
+				open = append(open, []string{"🔵", "🟡", "🔴"}[sevRank(inc.severity)]+" "+inc.title)
 				break
 			}
 		}
@@ -90,33 +91,50 @@ func (m *Monitor) Report(ctx context.Context, w io.Writer, only string) error {
 	m.mu.Unlock()
 	sort.Strings(open)
 	if len(open) > 0 {
-		fmt.Fprintf(w, "open alerts: %d\n", len(open))
+		fmt.Fprintf(w, "\n🚨 Open alerts (%d)\n", len(open))
 		for _, o := range open {
-			fmt.Fprintln(w, "  ! "+o)
+			fmt.Fprintln(w, o)
 		}
 	}
 
 	for _, v := range picked {
-		fmt.Fprintf(w, "\n%s (%s)\n", v.Name, v.Wallet)
+		var b strings.Builder
+		worst := 0 // 0 ok, 1 warning, 2 critical: picks the validator's dot
+		bump := func(n int) {
+			if n > worst {
+				worst = n
+			}
+		}
+		line := func(format string, a ...any) { fmt.Fprintf(&b, format+"\n", a...) }
+
 		s, err := m.chain.Status(ctx, v.Wallet)
 		if err != nil {
-			fmt.Fprintf(w, "  chain: error: %v\n", err)
+			bump(2)
+			line("⛔ Chain read failed: %v", err)
 		} else {
-			started := "?"
+			started := ""
 			if !s.EpochStart.IsZero() {
-				started = time.Since(s.EpochStart).Round(time.Minute).String() + " ago"
+				started = " · started " + strings.TrimSuffix(time.Since(s.EpochStart).Round(time.Minute).String(), "0s") + " ago"
 			}
-			fmt.Fprintf(w, "  epoch %d (started %s) · primed %d · selectable %v · quarantined %v · banned until %d\n",
-				s.Epoch, started, s.PrimedEpoch, s.Selectable, s.Quarantined, s.BannedUntil)
-			fmt.Fprintf(w, "  stake self %s · delegated %s · minimum %s · strikes %d of %d\n",
-				gen(s.SelfStake), gen(s.Delegated), gen(s.MinStake), s.Strikes, s.StrikesMax)
+			line("🗓 Epoch %d%s", s.Epoch, started)
+			var flags []string
+			switch {
+			case s.BannedUntil > 0 && s.BannedUntil >= s.Epoch:
+				flags = append(flags, fmt.Sprintf("⛔ Banned until epoch %d", s.BannedUntil))
+			case s.Quarantined:
+				flags = append(flags, "⛔ Quarantined")
+			}
+			flags = append(flags, mark(s.Primed(), "Primed", fmt.Sprintf("Not primed (last %d)", s.PrimedEpoch)), mark(s.Selectable, "Selectable", "Not selectable"))
+			line("%s", strings.Join(flags, " · "))
+			line("💰 %s self · %s delegated · min %s", gen(s.SelfStake), gen(s.Delegated), gen(s.MinStake))
+			line("⚡ Strikes %d/%d", s.Strikes, s.StrikesMax)
 			for _, f := range m.statusFindings(v, s) {
-				fmt.Fprintf(w, "  ! [%s] %s\n", f.severity, f.title)
+				bump(sevRank(f.severity))
 			}
 		}
 
 		if dutyErr != nil {
-			fmt.Fprintf(w, "  duties: error: %v\n", dutyErr)
+			line("🗳 Duties: read failed: %v", dutyErr)
 		} else {
 			count := map[string]int{}
 			for _, d := range duties {
@@ -124,36 +142,91 @@ func (m *Monitor) Report(ctx context.Context, w io.Writer, only string) error {
 					count[d.Kind]++
 				}
 			}
-			fmt.Fprintf(w, "  last %d blocks: %d committed · %d revealed · %d leader picks · %d votes missed · %d leader turns missed\n",
-				head-from, count[chain.Committed], count[chain.Revealed], count[chain.Activated], count[chain.Replaced], count[chain.LeaderIdle])
+			missed := count[chain.Replaced] + count[chain.LeaderIdle]
+			if missed > 0 {
+				bump(1)
+			}
+			line("🗳 Last %s blocks: %d votes · %d leader picks · %s", grouped(strconv.FormatUint(head-from, 10)),
+				count[chain.Committed], count[chain.Activated],
+				mark(missed == 0, "nothing missed", fmt.Sprintf("%d votes, %d leader turns missed", count[chain.Replaced], count[chain.LeaderIdle])))
 		}
 
-		if v.Ops == "" {
-			fmt.Fprintln(w, "  node: no ops URL configured (chain checks only)")
-			continue
+		var h node.Health
+		if v.Ops != "" {
+			h, err = node.FetchHealth(ctx, v.Ops)
 		}
-		h, err := node.FetchHealth(ctx, v.Ops)
-		if err != nil {
-			fmt.Fprintf(w, "  node: error: %v\n", err)
-			continue
-		}
-		fmt.Fprintf(w, "  node %s · status %s · network %s · genvm %s\n", h.NodeVersion, h.Status, h.Network, h.GenVMVersion)
-		if relErr == nil && release.Compare(h.NodeVersion, latest) < 0 {
-			fmt.Fprintf(w, "  ! node is behind the latest release %s\n", latest)
-		}
-		names := make([]string, 0, len(h.Conditions))
-		for n := range h.Conditions {
-			names = append(names, n)
-		}
-		sort.Strings(names)
-		for _, n := range names {
-			if c := h.Conditions[n]; c.State != "healthy" {
-				fmt.Fprintf(w, "  · %s: %s %s\n", n, c.State, c.Reason)
-				if d := c.DetailText(); d != "" {
-					fmt.Fprintln(w, "    "+strings.ReplaceAll(d, "\n", "\n    "))
+		switch {
+		case v.Ops == "":
+			line("🖥 Node: no ops URL (chain checks only)")
+		case err != nil:
+			bump(2)
+			line("🖥 Node: ⛔ unreachable: %v", err)
+		default:
+			line("🖥 Node %s · GenVM %s", h.NodeVersion, h.GenVMVersion)
+			if relErr == nil && release.Compare(h.NodeVersion, latest) < 0 {
+				bump(1)
+				line("⬆️ Behind the latest release %s", latest)
+			}
+			names := make([]string, 0, len(h.Conditions))
+			for n := range h.Conditions {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			for _, n := range names {
+				c := h.Conditions[n]
+				if c.State == "healthy" {
+					continue
+				}
+				icon := "❔"
+				switch c.State {
+				case "warning":
+					icon = "⚠️"
+					bump(1)
+				case "degraded", "unavailable":
+					icon = "⛔"
+					bump(2)
+				}
+				reason := ""
+				if c.Reason != "" {
+					reason = " (" + c.Reason + ")"
+				}
+				line("%s %s: %s%s", icon, n, c.State, reason)
+				if f := c.DetailFacts(); len(f) > 0 {
+					line("   %s", strings.Join(f, " · "))
 				}
 			}
 		}
+
+		fmt.Fprintf(w, "\n%s %s\n%s\n%s", []string{"🟢", "🟡", "🔴"}[worst], v.Name, v.Wallet, b.String())
 	}
 	return nil
+}
+
+func mark(ok bool, yes, no string) string {
+	if ok {
+		return "✅ " + yes
+	}
+	return "❌ " + no
+}
+
+func sevRank(s alert.Severity) int {
+	switch s {
+	case alert.Critical:
+		return 2
+	case alert.Warning:
+		return 1
+	}
+	return 0
+}
+
+// grouped puts thousands separators into the integer part of a decimal string.
+func grouped(s string) string {
+	frac := ""
+	if i := strings.IndexByte(s, '.'); i >= 0 {
+		s, frac = s[:i], s[i:]
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s + frac
 }

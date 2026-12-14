@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- `/status` and `-once` read better: a 🟢/🟡/🔴 dot per validator, one fact per line, thousands separators, and the node's open conditions with their numbers on one line.
+- Disk numbers read as GiB, as `df -h` shows them. The node sends some numbers as strings; those are formatted too.
+- `contracts.rpc_backup`: RPCs tried in order when the main one fails or rate-limits.
+- `config.example.yml` holds plain values instead of `${...}`; environment values still work.
+
 ## v0.1.1 (2026-12-13)
 
 - A node `warning` alerts only after it has held for `node_warning_after` (default 30m). A short spike, such as a burst of disk writes that trips `node.disk`, no longer sends an alert followed by a resolved message a few minutes later. `degraded` and `unavailable` still alert at once.

@@ -13,15 +13,17 @@ import (
 	"time"
 )
 
-// Client talks to one JSON-RPC endpoint. Public endpoints rate-limit bursts,
-// so a rate-limited answer is retried a few times with a growing pause.
+// Client talks to a JSON-RPC endpoint, falling over to the backups in order when
+// one fails or rate-limits. Every request tries the first URL again, so the
+// primary is back in use as soon as it answers. A rate-limited answer on every
+// URL is retried a few times with a growing pause.
 type Client struct {
-	url  string
+	urls []string
 	http *http.Client
 }
 
-func New(url string) *Client {
-	return &Client{url: url, http: &http.Client{Timeout: 20 * time.Second}}
+func New(urls ...string) *Client {
+	return &Client{urls: urls, http: &http.Client{Timeout: 20 * time.Second}}
 }
 
 type request struct {
@@ -55,7 +57,16 @@ func (c *Client) post(ctx context.Context, body any, out any) error {
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.url, bytes.NewReader(buf))
+	for _, u := range c.urls {
+		if err = c.postTo(ctx, u, buf, out); err == nil || ctx.Err() != nil {
+			return err
+		}
+	}
+	return err
+}
+
+func (c *Client) postTo(ctx context.Context, url string, buf []byte, out any) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf))
 	if err != nil {
 		return err
 	}

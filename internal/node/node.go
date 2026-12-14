@@ -27,32 +27,46 @@ type Condition struct {
 	Details map[string]any `json:"details"`
 }
 
-// DetailText renders Details as "key: value" lines, sorted by key. Byte counts
-// (keys ending in _bytes) read as GB; other numbers keep up to two decimals.
-func (c Condition) DetailText() string {
+// DetailFacts renders Details as "label: value", sorted by key. Byte counts
+// (keys ending in _bytes) read as GiB, as df -h shows them; _percent gets a %;
+// other numbers keep up to two decimals. The node may send numbers as strings.
+func (c Condition) DetailFacts() []string {
 	keys := make([]string, 0, len(c.Details))
 	for k := range c.Details {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	lines := make([]string, 0, len(keys))
+	out := make([]string, 0, len(keys))
 	for _, k := range keys {
-		lines = append(lines, k+": "+value(k, c.Details[k]))
+		label := k
+		val := ""
+		var n float64
+		var isNum bool
+		switch v := c.Details[k].(type) {
+		case float64:
+			n, isNum = v, true
+		case string:
+			f, err := strconv.ParseFloat(v, 64)
+			n, isNum, val = f, err == nil, v
+		default:
+			b, _ := json.Marshal(v)
+			val = string(b)
+		}
+		switch {
+		case isNum && strings.HasSuffix(k, "_bytes"):
+			label, val = strings.TrimSuffix(k, "_bytes"), strconv.FormatFloat(n/(1<<30), 'f', 1, 64)+" GiB"
+		case isNum && strings.HasSuffix(k, "_percent"):
+			label, val = strings.TrimSuffix(k, "_percent"), strconv.FormatFloat(math.Round(n*10)/10, 'f', -1, 64)+"%"
+		case isNum:
+			val = strconv.FormatFloat(math.Round(n*100)/100, 'f', -1, 64)
+		}
+		out = append(out, strings.ReplaceAll(label, "_", " ")+": "+val)
 	}
-	return strings.Join(lines, "\n")
+	return out
 }
 
-func value(key string, v any) string {
-	n, ok := v.(float64)
-	if !ok {
-		b, _ := json.Marshal(v)
-		return strings.Trim(string(b), `"`)
-	}
-	if strings.HasSuffix(key, "_bytes") {
-		return strconv.FormatFloat(n/1e9, 'f', 1, 64) + " GB"
-	}
-	return strconv.FormatFloat(math.Round(n*100)/100, 'f', -1, 64)
-}
+// DetailText is DetailFacts one per line, for alert bodies.
+func (c Condition) DetailText() string { return strings.Join(c.DetailFacts(), "\n") }
 
 // Health is GET /health. The endpoint answers 503 only when status is
 // "unavailable" (the node is deadlocked); every other state answers 200.

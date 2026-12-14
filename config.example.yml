@@ -1,12 +1,15 @@
-# genduty configuration. Copy to config.yml and edit.
-# Any value may read from the environment: token: ${TELEGRAM_TOKEN}
+# genduty configuration. Copy to config.yml and edit; keep it readable only by
+# genduty's user (chmod 600), since it holds the bot token.
+# A value may also come from the environment instead: token: ${TELEGRAM_TOKEN}
 
 # A preset network. "clarke" fills in the public RPC and the protocol contracts.
 network: clarke
 
-# Optional overrides, e.g. your own RPC endpoint:
+# Optional overrides, e.g. your own RPC endpoint or backups:
 # contracts:
 #   rpc: https://rpc.testnet-chain.genlayer.com
+#   rpc_backup:              # tried in order when the rpc fails or rate-limits
+#     - https://your-own-rpc.example.org
 #   staking: 0x...
 #   consensus_main: 0x...
 #   idleness: 0x...
@@ -27,26 +30,26 @@ validators:
 alerts:
   telegram:
     enabled: yes
-    token: ${TELEGRAM_TOKEN}
+    token: "123456789:replace-with-your-bot-token"   # from @BotFather
     # A user, a group or supergroup (-100…), or a channel (-100… or @channelname).
     # Add the bot to the group, or as an admin allowed to post in the channel.
-    chat_id: ${TELEGRAM_CHAT_ID}
+    chat_id: "-1001234567890"
     # thread_id: 42          # one topic of a forum group
     # Answer /status and /status <name> from this chat (default yes). Give genduty
     # its own bot: Telegram hands each bot's messages to one reader only.
     commands: yes
   discord:
     enabled: no
-    webhook: ${DISCORD_WEBHOOK}
+    webhook: https://discord.com/api/webhooks/replace/me
   pagerduty:
     enabled: no
     # Integration key of an Events API v2 integration on a PagerDuty service.
-    routing_key: ${PAGERDUTY_KEY}
+    routing_key: replace-with-your-integration-key
     min_severity: critical   # the default: page only for what needs someone now
   gotify:
     enabled: no
     url: https://gotify.example.org
-    token: ${GOTIFY_TOKEN}   # an application token
+    token: replace-with-an-application-token
   # Repeat an alert that is still open after this long (0s turns reminders off).
   reminder: 2h
 

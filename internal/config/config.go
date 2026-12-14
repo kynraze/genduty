@@ -145,6 +145,7 @@ func (c *Config) finish() error {
 	if o.RPC != "" {
 		preset.RPC = o.RPC
 	}
+	preset.RPCBackup = o.RPCBackup
 	if o.Staking != "" {
 		preset.Staking = o.Staking
 	}

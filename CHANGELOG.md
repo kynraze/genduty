@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v0.1.2 (2026-12-14)
 
 - `/status` and `-once` read better: a 🟢/🟡/🔴 dot per validator, one fact per line, thousands separators, and the node's open conditions with their numbers on one line.
 - Disk numbers read as GiB, as `df -h` shows them. The node sends some numbers as strings; those are formatted too.

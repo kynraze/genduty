@@ -12,6 +12,8 @@ import (
 type state struct {
 	Release   string `json:"release,omitempty"`
 	LastBlock uint64 `json:"last_block,omitempty"`
+	// Deployment is the newest published deployment already announced.
+	Deployment string `json:"deployment,omitempty"`
 }
 
 func loadState(path string) (state, error) {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A validator whose on-chain state fails to read 3 times in a row, while the RPC answers, raises a critical alert. Before, the on-chain checks went silent, for example after an upgrade that moves the staking contracts. The alert says to set the new addresses under `contracts:`.
+- Contract addresses follow GenLayer's published deployments (genlayer-networks `index.json`, the file the official consensus monitor reads). When a node's `/health` reports another published deployment, genduty reads that deployment's contracts and says so; a newly published deployment no node runs yet is announced once. At start, a wallet the built-in addresses do not know is looked up in the newest published deployment before genduty gives up; retired deployments (Bradbury phases, Asimov) are never used for that. Addresses set under `contracts:` are never replaced.
+
 ## v0.1.2 (2026-12-14)
 
 - `/status` and `-once` read better: a 🟢/🟡/🔴 dot per validator, one fact per line, thousands separators, and the node's open conditions with their numbers on one line.

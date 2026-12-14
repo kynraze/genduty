@@ -18,6 +18,7 @@ contracts on chain, the node's operations endpoint, and the node release bucket.
 | Chain | A vote handed to another validator (`ValidatorReplaced`) or a missed leader turn (`LeaderIdlenessProcessed`) | warning, per scan |
 | Node | Every `/health` condition in `warning`, `degraded` or `unavailable`, with the node's own reason, impact and action; a `warning` only once it has held for `node_warning_after` | warning / critical |
 | Node | Ops endpoint unreachable `node_down_after` times in a row | critical |
+| Chain | Validator state unreadable 3 times in a row while the RPC answers (contracts moved by an upgrade, or a changed interface) | critical |
 | Node | `/health` reports a different validator address than the config | warning |
 | Releases | A new GenLayer node release, with the changelog's lead paragraph | info |
 | Releases | A node running behind the latest release | warning |
@@ -140,6 +141,11 @@ docker run -d --name genduty --network host -v "$PWD:/data" genduty
 ## Networks
 
 `network: clarke` fills in the public RPC and the Clarke protocol contracts.
+After an upgrade that deploys new contracts, genduty follows on its own: it
+reads GenLayer's published deployments
+([genlayer-networks](https://github.com/genlayerlabs/genlayer-networks) `index.json`)
+and switches to the deployment your node reports in `/health`, with an info
+message. Setting any address under `contracts:` turns this off.
 For any other deployment, set `contracts.rpc`, `contracts.staking`,
 `contracts.consensus_main` and `contracts.idleness`.
 

@@ -47,7 +47,9 @@ type Monitor struct {
 	st          state
 	opsFails    map[string]int
 	rpcFails    int
+	readFails   map[string]int // wallet → failed validator state reads in a row
 	nodeVersion map[string]string
+	nodeNetwork map[string]string               // wallet → deployment name the node's /health reports
 	warnSince   map[string]map[string]time.Time // wallet → condition → first warning read
 }
 
@@ -60,7 +62,7 @@ func New(cfg *config.Config, senders []alert.Sender, log *slog.Logger) (*Monitor
 	return &Monitor{
 		cfg: cfg, rpc: client, chain: chain.NewReader(cfg.Contracts, client), senders: senders, log: log, now: time.Now,
 		open: map[string]incident{}, st: st, opsFails: map[string]int{}, nodeVersion: map[string]string{},
-		warnSince: map[string]map[string]time.Time{},
+		warnSince: map[string]map[string]time.Time{}, readFails: map[string]int{}, nodeNetwork: map[string]string{},
 	}, nil
 }
 
@@ -129,6 +131,7 @@ func (m *Monitor) checkNode(ctx context.Context, v config.Validator) {
 	} else {
 		m.opsFails[v.Wallet] = 0
 		m.nodeVersion[v.Wallet] = h.NodeVersion
+		m.nodeNetwork[v.Wallet] = h.Network
 	}
 	fails := m.opsFails[v.Wallet]
 	m.mu.Unlock()
@@ -262,11 +265,28 @@ func (m *Monitor) checkChain(ctx context.Context) {
 	}
 	for _, v := range m.cfg.Validators {
 		s, err := m.chain.Status(ctx, v.Wallet)
+		m.mu.Lock()
+		if err != nil {
+			m.readFails[v.Wallet]++
+		} else {
+			m.readFails[v.Wallet] = 0
+		}
+		fails := m.readFails[v.Wallet]
+		m.mu.Unlock()
 		if err != nil {
 			// Keep this validator's open findings: an unread state is not a resolved one.
 			m.log.Warn("validator state read failed", "validator", v.Name, "err", err)
+			// The RPC answered the head read, so a state read that keeps failing
+			// points at the contracts: moved by an upgrade, or a changed interface.
+			if fails >= 3 {
+				m.reconcile(ctx, "read:"+v.Wallet, []finding{{key: "status", severity: alert.Critical,
+					title: fmt.Sprintf("%s: validator state unreadable", v.Name),
+					body: fmt.Sprintf("%d reads in a row failed while the RPC itself answers, so the on-chain checks for this validator are blind (watching deployment %s). "+
+						"genduty follows the deployment your node reports in /health once it is published in genlayer-networks; until then, or with contracts: set in the config, set the new addresses there and restart. Last error: %v", fails, m.chain.Network().Name, err)}})
+			}
 			continue
 		}
+		m.reconcile(ctx, "read:"+v.Wallet, nil)
 		m.reconcile(ctx, "chain:"+v.Wallet, m.statusFindings(v, s))
 	}
 	if err := m.scanDuties(ctx, head); err != nil {
@@ -411,6 +431,90 @@ func (m *Monitor) checkRelease(ctx context.Context) {
 	}
 }
 
+// ---------- deployments ----------
+
+// followDeployment keeps the contract addresses on the deployment the nodes
+// run. GenLayer publishes every deployment (Bradbury phases, Clarke, …) in
+// genlayer-networks; a node reports its deployment's name in /health. When a
+// node moves to another published deployment, genduty reads that one's
+// contracts. A newly published deployment no node runs yet is announced once.
+// Addresses set in the config are never replaced.
+func (m *Monitor) followDeployment(ctx context.Context) {
+	if m.cfg.ContractsPinned {
+		return
+	}
+	deps, err := chain.Deployments(ctx)
+	if err != nil || len(deps) == 0 {
+		m.log.Warn("deployment index read failed", "err", err)
+		return
+	}
+	cur := m.chain.Network()
+	want := cur.Name
+	m.mu.Lock()
+	for _, v := range m.cfg.Validators {
+		if n := m.nodeNetwork[v.Wallet]; n != "" {
+			want = n
+			break
+		}
+	}
+	announced := m.st.Deployment
+	m.mu.Unlock()
+
+	for _, d := range deps {
+		if d.Name != want {
+			continue
+		}
+		next, err := chain.Contracts(ctx, d, cur)
+		if err != nil {
+			m.log.Warn("deployment book read failed", "deployment", d.Name, "err", err)
+			break
+		}
+		if next.Name != cur.Name || next.Staking != cur.Staking || next.ConsensusMain != cur.ConsensusMain || next.Idleness != cur.Idleness {
+			m.chain.SetNetwork(next)
+			m.log.Info("contracts switched", "deployment", d.Name)
+			m.send(ctx, alert.Message{Severity: alert.Info, Title: "Now watching GenLayer deployment " + d.Name,
+				Body: fmt.Sprintf("The node runs %s, so genduty reads its contracts (from genlayer-networks):\nStaking %s\nConsensusMain %s\nIdleness %s\nPreviously: %s.",
+					d.Name, next.Staking, next.ConsensusMain, next.Idleness, cur.Name)})
+		}
+		break
+	}
+
+	newest := deps[0].Name
+	if newest != announced {
+		if announced != "" && newest != want {
+			m.send(ctx, alert.Message{Severity: alert.Info, Title: "New GenLayer deployment published: " + newest,
+				Body: fmt.Sprintf("genduty keeps watching %s, the deployment your node reports, and switches once the node runs %s.", want, newest)})
+		}
+		m.mu.Lock()
+		m.st.Deployment = newest
+		m.mu.Unlock()
+		m.saveState()
+	}
+}
+
+// findDeployment switches to the newest published deployment if the wallet is
+// a validator there, and reports whether it is. Older deployments (the
+// Bradbury phases, Asimov) are never tried: they are retired, and a wallet
+// found only there must not be watched on dead contracts.
+func (m *Monitor) findDeployment(ctx context.Context, wallet string) bool {
+	deps, err := chain.Deployments(ctx)
+	if err != nil || len(deps) == 0 {
+		return false
+	}
+	cur := m.chain.Network()
+	next, err := chain.Contracts(ctx, deps[0], cur)
+	if err != nil {
+		return false
+	}
+	m.chain.SetNetwork(next)
+	if _, err := m.chain.Status(ctx, wallet); err != nil {
+		m.chain.SetNetwork(cur)
+		return false
+	}
+	m.log.Info("contracts from published deployment", "deployment", deps[0].Name)
+	return true
+}
+
 // Validate reads every configured wallet once, so a typo fails at start
 // instead of surfacing later as a vague alert. A validator without a name in
 // the config takes the moniker it set on chain, else the start of its wallet.
@@ -418,7 +522,11 @@ func (m *Monitor) Validate(ctx context.Context) error {
 	for i := range m.cfg.Validators {
 		v := &m.cfg.Validators[i]
 		if _, err := m.chain.Status(ctx, v.Wallet); err != nil {
-			return fmt.Errorf("validator %s: %w", v.Wallet, err)
+			// The built-in addresses may be out of date: try the published
+			// deployments, newest first, before calling the wallet wrong.
+			if m.cfg.ContractsPinned || !m.findDeployment(ctx, v.Wallet) {
+				return fmt.Errorf("validator %s: %w", v.Wallet, err)
+			}
 		}
 		if v.Name == "" {
 			if name, err := m.chain.Moniker(ctx, v.Wallet); err == nil && name != "" {
@@ -462,6 +570,7 @@ func (m *Monitor) Run(ctx context.Context) {
 	}
 	wg.Add(1)
 	go func() { defer wg.Done(); every(ctx, m.cfg.Intervals.Node, nodes) }()
+	start(m.cfg.Intervals.Release, m.followDeployment)
 	start(m.cfg.Intervals.Chain, m.checkChain)
 	if *m.cfg.Releases {
 		start(m.cfg.Intervals.Release, m.checkRelease)

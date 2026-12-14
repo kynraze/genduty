@@ -64,7 +64,7 @@ func (m *Monitor) Report(ctx context.Context, w io.Writer, only string) error {
 	if relErr != nil {
 		rel = "unknown"
 	}
-	fmt.Fprintf(w, "📡 GenLayer %s · block %s · latest node %s\n", m.cfg.Contracts.Name, grouped(strconv.FormatUint(head, 10)), rel)
+	fmt.Fprintf(w, "📡 GenLayer %s · block %s · latest node %s\n", m.chain.Network().Name, grouped(strconv.FormatUint(head, 10)), rel)
 
 	const window = 20000
 	from := uint64(0)

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/kynraze/genduty/internal/abi"
@@ -57,11 +58,26 @@ type Status struct {
 func (s Status) Primed() bool { return s.PrimedEpoch >= s.Epoch }
 
 type Reader struct {
+	mu  sync.Mutex
 	net Network
 	rpc *rpc.Client
 }
 
 func NewReader(net Network, client *rpc.Client) *Reader { return &Reader{net: net, rpc: client} }
+
+// Network is the deployment the reader reads now.
+func (r *Reader) Network() Network {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.net
+}
+
+// SetNetwork points the reader at another deployment, e.g. after an upgrade.
+func (r *Reader) SetNetwork(n Network) {
+	r.mu.Lock()
+	r.net = n
+	r.mu.Unlock()
+}
 
 func ethCallResult(r rpc.Result) (string, error) {
 	if r.Err != nil {
@@ -107,7 +123,7 @@ func hasAddress(list []string, addr string) bool {
 
 // Status reads the validator's state in two batched round trips.
 func (r *Reader) Status(ctx context.Context, wallet string) (Status, error) {
-	n := r.net
+	n := r.Network()
 	view, err := abi.Call("validatorView(address)", wallet)
 	if err != nil {
 		return Status{}, err
@@ -251,7 +267,7 @@ func (r *Reader) Duties(ctx context.Context, wallets []string, from, to uint64) 
 	var out []Duty
 	for start := from; start <= to; start += maxRange {
 		end := min(start+maxRange-1, to)
-		logs, err := r.rpc.Logs(ctx, r.net.ConsensusMain, start, end, [][]string{topics, nil, who})
+		logs, err := r.rpc.Logs(ctx, r.Network().ConsensusMain, start, end, [][]string{topics, nil, who})
 		if err != nil {
 			return nil, err
 		}

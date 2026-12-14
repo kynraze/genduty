@@ -36,6 +36,10 @@ type Config struct {
 	// before it alerts (default 30m), so a short spike does not page anyone.
 	// Degraded and unavailable alert at once.
 	NodeWarningAfter time.Duration `yaml:"node_warning_after"`
+
+	// ContractsPinned is set when the config names contract addresses itself;
+	// genduty then never switches them to a newly published deployment.
+	ContractsPinned bool `yaml:"-"`
 }
 
 type Validator struct {
@@ -142,6 +146,7 @@ func (c *Config) finish() error {
 		return fmt.Errorf("unknown network %q: use a preset (clarke) or set contracts", c.Network)
 	}
 	o := c.Contracts
+	c.ContractsPinned = o.Staking != "" || o.ConsensusMain != "" || o.Idleness != ""
 	if o.RPC != "" {
 		preset.RPC = o.RPC
 	}
